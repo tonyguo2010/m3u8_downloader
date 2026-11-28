@@ -47,12 +47,16 @@
 ## 📦 核心特性
 
 ### 1. `m3u8_download.py`（M3U8 / HLS / fMP4 旗舰下载器）
+- 🌐 **网页 M3U8 智能嗅探提取：** 直接输入视频网页 URL，自动解析 HTML、JS 变量、播放器配置（DPlayer、Artplayer 等）、iframe 嵌套及 Base64 编码，一键提取视频流并自动注入原页面 Referer。
+- 🖥️ **浏览器动态网络抓包嗅探 (`--browser`)：** 针对高强度动态 JS 加载、混淆加密播放器（JWPlayer、Ployan 等）或防盗链网站，可通过内置浏览器拦截底层网络请求中的 `.m3u8` 流，支持 `--head` 可见窗口交互解决人机验证。
 - 🛡️ **真实 Chrome TLS 指纹伪装：** 基于 `curl_cffi` 引擎模拟真实浏览器底层握手指纹，穿透 Cloudflare WAF。
 - 🌐 **域前置与 SNI 混淆绕过：** 自动探测运营商握手阻断，并动态切换至无 SNI 或前置 SNI 模式突破 CDN 限制。
 - 🖼️ **伪装图片头自动剥离：** 精确识别切片文件前缀，自动剔除伪装的图片头（PNG / JPEG / WebP / BMP），精确定位 MPEG-TS 同步字节（`0x47`）。
 - 🧩 **原生支持 fMP4 / CMAF：** 解析 `#EXT-X-MAP:URI=...` 初始化片段，支持 MP4 Box 结构（`ftyp`, `moof`, `mdat`）完美合成。
 - 🔐 **AES-128 全自动解密：** 自动下载密钥并执行 CBC 解密。
-- 🎬 **多码率自适应（Master Playlist）：** 自动选择最高带宽/清晰度子播放列表。
+- 🎬 **多码率与多片源最高画质自适应：** 
+  - 若网页中提供多个备选片源，自动对各片源画质进行并发探测评分，只下载最高清晰度片源；
+  - 遇到 Master Playlist（自适应码率主播放列表）时，综合比较 `RESOLUTION`（如 4K/1080P/720P）与 `BANDWIDTH` 码率，自动锁死最高清轨。
 - ⚡ **多线程并发下载：** 线程池高速拉取切片，实时进度条、下载速率展示与失败重试机制。
 - 🎞️ **FFmpeg 极速无损混流：** 最终通过 FFmpeg 合并为带 `+faststart` 的标准 MP4，无需重编码，保留完整画质与音质。
 
@@ -117,9 +121,21 @@ pip install -r requirements.txt
 
 所有下载完成的视频默认存放于 [`downloads/`](file:///d:/lab/m3u8_downloader/downloads) 目录中。
 
-### 1. M3U8 / HLS 下载 (`m3u8_download.py`)
+### 1. M3U8 / HLS / 网页视频下载 (`m3u8_download.py`)
 
-#### 基础下载
+#### 直接输入视频网页（自动嗅探 M3U8 与标题）
+```bash
+# 直接粘贴播放页网址，程序会自动嗅探页面中的 m3u8 并设置防盗链 Referer
+python m3u8_download.py "https://example.com/play/12345.html"
+
+# 针对复杂 JS 加密/动态加载流媒体页面（如 YesMovies 等），可启用内置浏览器动态嗅探
+python m3u8_download.py "https://example.com/play/12345.html" --browser
+
+# 若页面有验证码遮罩或需手动点击播放，开启可见窗口模式
+python m3u8_download.py "https://example.com/play/12345.html" --browser --head
+```
+
+#### 基础 M3U8 下载
 ```bash
 python m3u8_download.py "https://example.com/video.m3u8"
 ```
