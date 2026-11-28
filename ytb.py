@@ -17,6 +17,7 @@ YouTube 视频下载器
 import sys
 import os
 import threading
+import time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -84,12 +85,13 @@ def make_progress_hook(label: str = ""):
     return progress_hook
 
 
-def get_base_opts(label: str = "") -> dict:
+def get_base_opts(label: str = "", out_dir: Path = None, prefix: str = "") -> dict:
     """返回 yt-dlp 基础选项"""
+    out_dir = out_dir or DOWNLOAD_DIR
     return {
         "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
         "merge_output_format": "mp4",
-        "outtmpl": str(DOWNLOAD_DIR / "%(title)s [%(id)s].%(ext)s"),
+        "outtmpl": str(out_dir / f"{prefix}%(title)s [%(id)s].%(ext)s"),
         "progress_hooks": [make_progress_hook(label)],
         "writethumbnail": False,
         "consoletitle": False,
@@ -102,12 +104,12 @@ def get_base_opts(label: str = "") -> dict:
 # 单个视频下载
 # ─────────────────────────────────────────────
 
-def download_single(url: str, label: str = "") -> str:
+def download_single(url: str, label: str = "", out_dir: Path = None, prefix: str = "") -> str:
     """
     下载单个视频，返回视频标题。
     label 用于并行下载时的前缀标识。
     """
-    opts = get_base_opts(label)
+    opts = get_base_opts(label, out_dir, prefix)
     opts["noplaylist"] = True
 
     tag = f"[{label}] " if label else ""
@@ -127,6 +129,20 @@ def download_single(url: str, label: str = "") -> str:
 
     _safe_print(f"{tag}🎉 完成: {title}")
     return title
+
+
+def download_with_retry(url: str, label: str = "", out_dir: Path = None,
+                        prefix: str = "", retries: int = 3) -> str:
+    """下载失败时自动重试，最多重试 retries 次"""
+    tag = f"[{label}] " if label else ""
+    for attempt in range(retries + 1):
+        try:
+            return download_single(url, label, out_dir, prefix)
+        except Exception as e:
+            if attempt >= retries:
+                raise
+            _safe_print(f"{tag}⚠️ 下载失败: {e}，{2 * (attempt + 1)}s 后第 {attempt + 1}/{retries} 次重试...")
+            time.sleep(2 * (attempt + 1))
 
 
 # ─────────────────────────────────────────────
@@ -157,10 +173,14 @@ def download_playlist(url: str, max_workers: int = 3):
         return
 
     total = len(entries)
+    # 播放列表单独存放到子文件夹
+    folder_name = yt_dlp.utils.sanitize_filename(playlist_title, restricted=False) or "playlist"
+    playlist_dir = DOWNLOAD_DIR / folder_name
+    playlist_dir.mkdir(parents=True, exist_ok=True)
     print(f"\n{'='*50}")
     print(f"📋 播放列表: {playlist_title}")
     print(f"📊 共 {total} 个视频，并行下载数: {max_workers}")
-    print(f"📂 保存到:   {DOWNLOAD_DIR.resolve()}")
+    print(f"📂 保存到:   {playlist_dir.resolve()}")
     print(f"{'='*50}\n")
 
     # 构建每个视频的 URL
@@ -186,7 +206,8 @@ def download_playlist(url: str, max_workers: int = 3):
         future_map = {}
         for i, total_count, video_url, title in video_tasks:
             label = f"{i}/{total_count}"
-            future = pool.submit(download_single, video_url, label)
+            prefix = f"{i:03d}. "
+            future = pool.submit(download_with_retry, video_url, label, playlist_dir, prefix)
             future_map[future] = (i, title, video_url)
 
         for future in as_completed(future_map):
@@ -206,7 +227,7 @@ def download_playlist(url: str, max_workers: int = 3):
         print(f"   ❌ 失败: {len(failed)}/{total}")
         for i, title, err in failed:
             print(f"      {i}. {title}: {err}")
-    print(f"   📂 保存到: {DOWNLOAD_DIR.resolve()}")
+    print(f"   📂 保存到: {playlist_dir.resolve()}")
     print(f"{'='*50}\n")
 
 
@@ -242,7 +263,7 @@ def detect_and_download(url: str, max_workers: int = 3):
         download_playlist(url, max_workers)
     else:
         print(f"📂 保存到: {DOWNLOAD_DIR.resolve()}")
-        download_single(url)
+        download_with_retry(url)
         print(f"\n🎉 完成！文件已保存到 {DOWNLOAD_DIR.resolve()}\n")
 
 
