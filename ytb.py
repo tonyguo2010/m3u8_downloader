@@ -18,6 +18,13 @@ import sys
 import os
 import threading
 import time
+
+# ── 统一使用 UTF-8 输出，避免 Windows 控制台/重定向时 GBK 无法编码 emoji ──
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
